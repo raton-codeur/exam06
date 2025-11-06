@@ -1,0 +1,79 @@
+
+select
+
+#include <sys/select.h>
+
+
+fd_set fds;
+
+c'est un type conçu pour définir un ensemble de fds qu'on veut surveiller avec select.
+concrètement, un fd_set c'est un tableau (de long) dont chaque bit représente un fd.
+normalement, on a : #define FD_SETSIZE 1024.
+donc c'est techniquement un tableau de 1024 bits. et comme on les stocke normalement via des long, et comme un long fait 8 octets = 64 bits, ça veut dire qu'on utilise normalement concrètement 1024/64=16 longs.
+
+si le bit qui correspond à un fd est à 1, ça veut dire qu'on le surveille.
+une fois qu'on passe le tableau à select, select nous indique si le fd est effectivement pret en laissant le bit à 1 ou en le passant à 0 sinon.
+
+on manipule jamais le tableau fds directement, on passe par des macros :
+
+FD_ZERO(&fds);        // réinitialise tous les bits à 0
+FD_SET(fd, &fds);     // passe le bit qui correspond à fd à 1. ça ajoute le fd à l'ensemble des fds surveillés
+FD_CLR(fd, &fds);     // passe le bit qui correspond à fd à 0. ça le retire de l'ensemble des fds surveillés
+FD_ISSET(fd, &fds);   // teste si fd est à 1
+
+
+
+
+
+
+int select(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *timeout);
+
+
+nfds
+
+nfds c'est [ plus grand descripteur surveillé ] + 1 car select va parcourir les bits de 0 jusqu’à (nfds - 1). c'est juste une question d'optimisation de pas mettre FD_SETSIZE (pour pas parcourir inutilement tout le tableau).
+
+paramètres :
+- nfds
+- les fds à surveiller en lecture
+- les fds à surveiller en écriture
+- les cas d'exception (rarement utilisé)
+- durée max d'attente ou NULL pour attendre indéfiniement
+
+valeur de retour :
+- > 0 : nombre de fd prêts
+- 0 : timeout atteint
+- -1 : erreur
+
+
+on fait souvent :
+fd_set read_fds;   // pour la lecture
+fd_set write_fds;  // pour l’écriture
+fd_set except_fds; // optionnel
+
+et :
+select(max_fd + 1, &read_fds, &write_fds, NULL, NULL);
+
+il ne faut surtout pas utiliser le même fd_set si on veut surveiller les lectures et les écritures en même temps car on ne pourra pas faire la différence entre ceux qui sont prêts pour la lecture de ceux qui sont prêt pour l'écriture
+
+
+bonne pratique :
+
+	fd_set master_read;
+	fd_set master_write;
+	fd_set read_fds;
+	fd_set write_fds;
+	boucle :
+		FD_ZERO(&read_fds);
+		FD_ZERO(&write_fds);
+		read_fds = master_read;
+		write_fds = master_write;
+		select(max_fd + 1, &read_fds, &write_fds, NULL, NULL);
+		// lecture de read_fds et write_fds
+
+dans les master, on garde en mémoire ce qu'on surveille. on les copies dans des versions temporaires qu'on passe à select. donc on lit [ la réponse de select aux fds surveillés dans master_read ] dans read_fds.
+
+
+
+
+
